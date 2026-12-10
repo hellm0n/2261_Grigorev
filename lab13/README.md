@@ -195,6 +195,8 @@ delete b;
 
 Вывод: 
 
+Без virtual компилятор доверяет типу указателя и жестко прописывает вызов метода из box еще до запуска. Со словом virtual программа во время выполнения смотрит на реальный тип объекта в памяти (через скрытую таблицу указателей vtable) и вызывает метод из extbox.
+
 ### Задание 5 **(2)**
 
 *Измените класс* **box** *из предыдущего задания, сделав метод* **volume** *виртуальным.*
@@ -208,12 +210,75 @@ delete b;
 
 *В отчет запишите выводы.*
 
+**Ответ:**
+
+```cpp
+class box {
+protected:
+	double length, width, height;
+public:
+	void addr() {
+		std::cout << (this) << '\n';
+		std::cout << (&length) << '\n';
+		std::cout << (&width) << '\n';
+		std::cout << (&height) << '\n';
+	}
+	void print() {
+		std::cout << length << 'x' << width << 'x' << height << '\n';
+	}
+	box(double length, double width, double height) {
+		this->length = length;
+		this->width = width;
+		this->height = height;
+	}
+	virtual double volume() {
+		return length * width * height;
+	}
+};
+```
+
+**Вывод:**
+
+При объявлении метода volume() виртуальным компилятор неявно добавляет в самое начало каждого объекта скрытый указатель на таблицу виртуальных функций (vptr). Размер объекта box увеличился с 24 до 32 байт, а размер объекта extbox с 32 до 40 байт. Если раньше адрес самого объекта совпадал с адресом первого поля, то теперь адрес &length и всех последующих полей сдвинулся на 8 байт вперед относительно начала объекта.
+
 ### Задание 6 **(3)**
 
 *Напишите программу, в которой будет создаваться вектор из 8 объектов классов* **box** и **extbox**. 
 *В векторе должны храниться указатели на объекты различных классов. Далее требуется упорядочить коробки
 в векторе по возрастанию их объема.* *После сортировки программа должна выводить размеры коробок.*
 
+**Ответ:**
+
+```cpp
+int main() {
+	std::vector<box*> boxes;
+
+	boxes.push_back(new box(3, 4, 5));
+	boxes.push_back(new extbox(2, 3, 4, 2));
+	boxes.push_back(new box(1, 2, 3));
+	boxes.push_back(new extbox(5, 5, 2, 1.5));
+	boxes.push_back(new box(10, 2, 1));
+	boxes.push_back(new extbox(1, 1, 5, 3));
+	boxes.push_back(new box(2, 2, 2));
+	boxes.push_back(new extbox(4, 2, 3, 0.5));
+
+	std::sort(boxes.begin(), boxes.end(), [](box* a, box* b) {
+		return a->volume() < b->volume();
+		});
+
+	for (box* b : boxes) {
+		b->print();
+	}
+
+	for (box* b : boxes) {
+		delete b;
+	}
+
+	return 0;
+}
+```
+
+Метод print в box теперь тоже виртуальный, чтобы работал вывод после сортировки 
 
 ### Задание 7 **(4)**
 
@@ -237,6 +302,94 @@ delete b;
 
 *В отчет запишите выводы.*
 
+**Ответ:**
+
+Классы contents и package:
+
+```cpp
+class contents {
+protected:
+	double price;
+	double fragility;
+
+public:
+	contents(double price, double fragility) {
+		this->price = price;
+		this->fragility = fragility;
+	}
+
+	virtual double delivery_price() {
+		return price * 0.05 + fragility * 100.0;
+	}
+
+	virtual void addr() {
+		std::cout << (this) << '\n';
+		std::cout << (&price) << '\n';
+		std::cout << (&fragility) << '\n';
+	}
+
+	virtual ~contents() = default;
+};
+
+class package : public extbox, public contents {
+public:
+	package(double length, double width, double height, double thickness, double price, double fragility)
+		: extbox(length, width, height, thickness), contents(price, fragility) {}
+
+	double delivery_price() override {
+		return contents::delivery_price() + volume() * 10.0;
+	}
+
+	void addr() override {
+		std::cout << (this) << '\n';
+		std::cout << (&length) << '\n';
+		std::cout << (&width) << '\n';
+		std::cout << (&height) << '\n';
+		std::cout << (&thickness) << '\n';
+		std::cout << (&price) << '\n';
+		std::cout << (&fragility) << '\n';
+	}
+};
+```
+
+**main():**
+
+```cpp
+int main() {
+	std::cout << "sizeof(package): " << sizeof(package) << '\n';
+	std::cout << "=== Stack package ===\n";
+
+	package p_stack(2, 3, 4, 1.5, 5000, 0.8);
+	p_stack.addr();
+	std::cout << "Delivery price: " << p_stack.delivery_price() << '\n';
+
+	std::cout << "=== Heap package ===\n";
+
+	package* p_heap = new package(1, 2, 3, 1.0, 2500, 0.2);
+	p_heap->addr();
+	std::cout << "Delivery price: " << p_heap->delivery_price() << '\n';
+
+	std::cout << "=== Pointers ===\n";
+
+	box* ptr_box = p_heap;
+	extbox* ptr_extbox = p_heap;
+	contents* ptr_contents = p_heap;
+
+	std::cout << "package*:  " << p_heap << '\n';
+	std::cout << "box*:      " << ptr_box << '\n';
+	std::cout << "extbox*:   " << ptr_extbox << '\n';
+	std::cout << "contents*: " << ptr_contents << '\n';
+
+	delete p_heap;
+
+	return 0;
+}
+```
+
+Вывод:
+
+При множественном наследовании объект производного класса package объединяет в памяти подобъекты всех своих базовых классов подряд, поэтому его размер 64 байта. Т.к. оба базовых класса имеют виртуальные методы, объект package содержит два указателя на таблицы виртуальных методов. Первый находится в самом начале объекта, а второй расположен по смещению 40 байт, перед полями класса contents. При приведении указателя package* к типам box* и extbox* хранимый в них адрес совпадает с адресом начала самого объекта, так как эти базовые классы лежат в начале области памяти. При присваивании того же объекта указателю типа contents* компилятор автоматически выполняет смещение адреса на 40 байт вперед, чтобы указатель ссылался точно на начало подобъекта contents.
+
 ### Задание 8 **(3)**
 
 *Напишите программу, в которой объявите вектор из указателей типа* **box**. *Создайте несколько объектов разных типов*
@@ -244,6 +397,52 @@ delete b;
 Напишите программу, которая найдет количество объектов каждого из типов в векторе.*
 
 *В отчет запишите пояснения к работе программы.*
+
+**Ответ:**
+
+```cpp
+int main() {
+	std::vector<box*> items;
+
+	items.push_back(new box(1, 2, 3));
+	items.push_back(new extbox(2, 3, 4, 1.5));
+	items.push_back(new package(3, 4, 5, 2.0, 1500, 0.5));
+	items.push_back(new box(5, 5, 5));
+	items.push_back(new package(1, 1, 2, 0.5, 300, 0.1));
+	items.push_back(new extbox(4, 2, 1, 1.0));
+	items.push_back(new package(2, 2, 2, 1.2, 800, 0.9));
+
+	int box_count = 0;
+	int extbox_count = 0;
+	int package_count = 0;
+
+	for (box* ptr : items) {
+		if (dynamic_cast<package*>(ptr) != nullptr) {
+			package_count++;
+		}
+		else if (dynamic_cast<extbox*>(ptr) != nullptr) {
+			extbox_count++;
+		}
+		else {
+			box_count++;
+		}
+	}
+
+	std::cout << "box: " << box_count << '\n';
+	std::cout << "extbox: " << extbox_count << '\n';
+	std::cout << "package: " << package_count << '\n';
+
+	for (box* ptr : items) {
+		delete ptr;
+	}
+
+	return 0;
+}
+```
+
+Вывод:
+
+Для определения реального типа каждого объекта в векторе указателей box* в программе используется оператор dynamic_cast. Он проверяет во время работы программы, к какому классу на самом деле относится объект. Если приведение типа возможно, оператор возвращает адрес объекта, а если нет то пустой указатель nullptr. Проверки в цикле идут строго от самого младшего наследника к базовому классуСначала проверяем package*, затем extbox*, а все остальные объекты относим к box. Такой порядок обязателен, потому что класс package наследуется от extbox — если проверить extbox* первым, то посылки package тоже пройдут эту проверку, и программа посчитает их неправильно. Для работы dynamic_cast в базовом классе box обязательно должен быть хотя бы один виртуальный метод.
 
 ## Дополнительные задания
 
@@ -328,105 +527,3 @@ int main() {
 ### Задание 8 **(15)**
 
 *Перепишите программу из предыдущего задания на Python.*
-
-src:
-
-```cpp
-#include <iostream>
-
-class box {
-protected:
-	double length, width, height;
-public:
-	void addr() {
-		std::cout << (this) << '\n';
-		std::cout << (&length) << '\n';
-		std::cout << (&width) << '\n';
-		std::cout << (&height) << '\n';
-	}
-	void print() {
-		std::cout << length << 'x' << width << 'x' << height << '\n';
-	}
-	box(double length, double width, double height) {
-		this->length = length;
-		this->width = width;
-		this->height = height;
-	}
-	virtual double volume() {
-		return length * width * height;
-	}
-};
-
-class extbox : public box {
-private:
-	double thickness;
-
-public:
-	extbox(double length, double width, double height, double thickness) : box(length, width, height) {
-		this->thickness = thickness;
-	}
-
-	double volume() {
-		return length * width * height * thickness;
-	}
-
-	void addr() {
-		std::cout << (this) << '\n';
-		std::cout << (&length) << '\n';
-		std::cout << (&width) << '\n';
-		std::cout << (&height) << '\n';
-		std::cout << (&thickness) << '\n';
-	}
-
-	void print() {
-		std::cout << length << 'x' << width << 'x' << height << 'x' << thickness << '\n';
-	}
-};
-
-int main() {
-	box b1 = box(2,4,6);
-	b1.addr();
-	b1.print();
-	auto v = b1.volume();
-	std::cout << v << '\n';
-
-	std::cout << "========\n";
-
-	extbox eb1 = extbox(2, 4, 6, 1);
-	eb1.addr();
-	eb1.print();
-	auto v2 = eb1.volume();
-	std::cout << v2 << '\n';
-
-	std::cout << "========\n";
-
-	box* b2 = new box(1, 2, 4);
-	b2->addr();
-	b2->print();
-	auto v3 = b2->volume();
-	std::cout << v3 << '\n';
-
-	std::cout << "========\n";
-
-	extbox* eb2 = new extbox(1, 2, 4, 1.5);
-	eb2->addr();
-	eb2->print();
-	auto v4 = eb2->volume();
-	std::cout << v4 << '\n';
-
-	delete b2;
-	delete eb2;
-
-	std::cout << "=== box = extbox ===\n";
-
-	box* b = new extbox(1, 2, 3, 4);
-	b->addr();
-	b->print();
-	auto v5 = b->volume();
-	std::cout << v5 << '\n';
-	
-	delete b;
-
-	return 0;
-}
-```
